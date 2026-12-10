@@ -25,7 +25,7 @@ import java.util.concurrent.CompletableFuture;
 public abstract class ServerLoginPacketListenerImplMixin {
     @Shadow
     @Nullable
-    private GameProfile authenticatedProfile;
+    private GameProfile resolvedUserProfile;
 
     @Unique
     private CompletableFuture<Void> skinrestorer$pendingSkin;
@@ -42,7 +42,7 @@ public abstract class ServerLoginPacketListenerImplMixin {
         if (skinrestorer$pendingSkin == null) {
             skinrestorer$pendingSkin = CompletableFuture.<Void>supplyAsync(
                             () -> {
-                                final var profile = authenticatedProfile;
+                                final var profile = resolvedUserProfile;
 
                                 assert profile != null;
                                 var originalSkin = PlayerUtils.getPlayerSkin(profile);
@@ -105,7 +105,7 @@ public abstract class ServerLoginPacketListenerImplMixin {
                             },
                             SkinExecutor.FETCH_EXECUTOR)
                     .exceptionally(exception -> {
-                        var profile = this.authenticatedProfile;
+                        var profile = this.resolvedUserProfile;
                         SkinRestorer.LOGGER.error(
                                 "Unexpected error while preparing {}'s skin during login",
                                 profile != null ? profile.name() : "<unknown>",
@@ -120,7 +120,7 @@ public abstract class ServerLoginPacketListenerImplMixin {
     @Inject(method = "onDisconnect", at = @At("HEAD"))
     private void onDisconnect(DisconnectionDetails details, CallbackInfo ci) {
         var pendingSkin = this.skinrestorer$pendingSkin;
-        var profile = this.authenticatedProfile;
+        var profile = this.resolvedUserProfile;
         if (pendingSkin == null || profile == null) return;
 
         // the player never reached the PlayerList, so the disconnect cleanup there won't run;
