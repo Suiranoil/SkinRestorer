@@ -11,7 +11,6 @@ import net.lionarius.skinrestorer.exception.TransparentException;
 import net.lionarius.skinrestorer.skin.provider.SkinProviderContext;
 import net.lionarius.skinrestorer.skin.provider.base.YggdrasilSkinProvider;
 import net.lionarius.skinrestorer.util.WebUtils;
-import net.minecraft.SharedConstants;
 import net.minecraft.server.players.CachedUserNameToIdResolver;
 
 import java.io.IOException;
@@ -28,8 +27,7 @@ public final class MojangSkinProvider extends YggdrasilSkinProvider {
     private final CachedUserNameToIdResolver profileCache;
 
     public MojangSkinProvider() {
-        this.discoveryService = MinecraftServicesDiscoveryService.create(
-                Proxy.NO_PROXY, SharedConstants.getCurrentVersion().id());
+        this.discoveryService = MinecraftServicesDiscoveryService.create(Proxy.NO_PROXY);
         this.profileCache = new CachedUserNameToIdResolver(
                 new GameProfileRepository() {
                     @Override

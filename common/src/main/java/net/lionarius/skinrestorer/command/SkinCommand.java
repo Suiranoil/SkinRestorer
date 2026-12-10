@@ -1,6 +1,7 @@
 package net.lionarius.skinrestorer.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -19,10 +20,8 @@ import net.lionarius.skinrestorer.translation.Translation;
 import net.lionarius.skinrestorer.util.PlayerUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
-import net.minecraft.commands.arguments.StringArgument;
-import net.minecraft.commands.suggestions.SuggestionContext;
-import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.util.StringUtil;
 
 import java.util.Collection;
@@ -41,29 +40,57 @@ public final class SkinCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         var base = literal("skin")
-                .requires(Commands.hasPermission(SkinPermissionCheck.ROOT))
+                .requires(src -> SkinCommand.canUseSkinCommand(src) || SkinCommand.canUseConfigCommand(src))
                 .then(buildSetSubcommand("clear", SkinValue.EMPTY::toProviderContext)
-                        .requires(Commands.hasPermission(SkinPermissionCheck.SKIN)))
+                        .requires(SkinCommand::canUseSkinCommand))
                 .then(withTargets(
                         literal("reset")
-                                .requires(Commands.hasPermission(SkinPermissionCheck.SKIN))
+                                .requires(SkinCommand::canUseSkinCommand)
                                 .executes(context -> resetSubcommand(context.getSource())),
                         (context, targets) -> resetSubcommand(context.getSource(), targets, true)))
                 .then(literal("refresh")
-                        .requires(Commands.hasPermission(SkinPermissionCheck.SKIN))
+                        .requires(SkinCommand::canUseSkinCommand)
                         .executes(context -> refreshSubcommand(context.getSource())));
 
-        var set = literal("set").requires(Commands.hasPermission(SkinPermissionCheck.SKIN));
+        var set = literal("set").requires(SkinCommand::canUseSkinCommand);
 
         var providers = SkinRestorer.getProvidersRegistry().getPublicProviders();
         for (var entry : providers) set.then(buildSetSubcommand(entry.first(), entry.second()));
         if (!providers.isEmpty()) base.then(set);
 
         base.then(literal("config")
-                .requires(Commands.hasPermission(SkinPermissionCheck.CONFIG))
+                .requires(SkinCommand::canUseConfigCommand)
                 .then(literal("reload").executes(SkinCommand::configReloadSubcommand)));
 
         dispatcher.register(base);
+    }
+
+    private static boolean canUseSkinCommand(CommandSourceStack src) {
+        var config = SkinRestorer.getConfig().command();
+
+        return config.enabled() && SkinCommand.hasPermissionLevel(src, config.permissionLevel());
+    }
+
+    private static boolean canUseConfigCommand(CommandSourceStack src) {
+        return Commands.LEVEL_OWNERS.check(src.permissions());
+    }
+
+    private static boolean canUseTargets(CommandSourceStack src) {
+        return SkinCommand.hasPermissionLevel(
+                src, SkinRestorer.getConfig().command().targetsPermissionLevel());
+    }
+
+    private static boolean hasPermissionLevel(CommandSourceStack src, int level) {
+        var check =
+                switch (level) {
+                    case 0 -> Commands.LEVEL_ALL;
+                    case 1 -> Commands.LEVEL_MODERATORS;
+                    case 2 -> Commands.LEVEL_GAMEMASTERS;
+                    case 3 -> Commands.LEVEL_ADMINS;
+                    default -> Commands.LEVEL_OWNERS;
+                };
+
+        return check.check(src.permissions());
     }
 
     private static int refreshSubcommand(CommandSourceStack src) {
@@ -224,10 +251,16 @@ public final class SkinCommand {
             String name,
             SkinProvider provider,
             SkinVariant variant) {
-        return parent.then(buildSetSubcommandArgument(makeProviderArgument(provider), context -> {
-            var value = StringArgument.getString(context, provider.getArgumentName());
-            return new SkinProviderContext(name, value, variant);
-        }));
+        var argument = buildSetSubcommandArgument(makeProviderArgument(provider), context -> {
+                    var value = StringArgumentType.getString(context, provider.getArgumentName());
+                    return new SkinProviderContext(name, value, variant);
+                })
+                .build();
+
+        return parent.then(
+                provider.getParameterType() == SkinProviderParameterType.URL
+                        ? new UrlArgumentCommandNode<>(argument)
+                        : argument);
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildSetSubcommand(
@@ -243,20 +276,15 @@ public final class SkinCommand {
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> makeProviderArgument(SkinProvider provider) {
-        if (provider.getParameterType() == SkinProviderParameterType.URL)
-            return argument(provider.getArgumentName(), UrlArgument.url())
-                    .suggests(SuggestionProviders.serverOnly((server, context, builder) ->
-                            UrlArgument.suggest(builder, provider.getArgumentSuggestions())));
-
-        return argument(provider.getArgumentName(), StringArgument.string())
-                .suggests(SuggestionProviders.serverOnly((server, context, builder) ->
-                        SuggestionContext.suggest(provider.getArgumentSuggestions(), builder)));
+        return argument(provider.getArgumentName(), StringArgumentType.string())
+                .suggests((context, builder) ->
+                        SharedSuggestionProvider.suggest(provider.getArgumentSuggestions(), builder));
     }
 
     private static <T extends ArgumentBuilder<CommandSourceStack, T>> T withTargets(
             T parent, BiFunction<CommandContext<CommandSourceStack>, Collection<SkinTarget>, Integer> consumer) {
         return parent.then(argument("targets", GameProfileArgument.gameProfile())
-                .requires(Commands.hasPermission(SkinPermissionCheck.TARGETS))
+                .requires(SkinCommand::canUseTargets)
                 .executes(context -> consumer.apply(context, resolveTargets(context))));
     }
 

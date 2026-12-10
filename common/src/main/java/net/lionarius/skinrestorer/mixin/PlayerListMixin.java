@@ -31,8 +31,8 @@ public abstract class PlayerListMixin {
         SkinRestorer.Events.onPlayerDisconnect(player);
     }
 
-    @Inject(method = "removeAllForShutdown", at = @At("HEAD"))
-    private void removeAllForShutdown(CallbackInfo ci) {
+    @Inject(method = "removeAll", at = @At("HEAD"))
+    private void removeAll(CallbackInfo ci) {
         for (var player : getPlayers()) {
             SkinRestorer.Events.onPlayerDisconnect(player);
         }
